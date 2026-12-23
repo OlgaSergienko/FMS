@@ -471,30 +471,20 @@ end function rarray_to_char
   !!
   !! This call implies synchronization across the PEs in the current
   !! pelist, of which <TT>pelist</TT> is a subset.
-  subroutine mpp_declare_pelist_f08( pelist, name, comm )
+  subroutine mpp_declare_pelist( pelist, name, commID )
     integer,                    intent(in) :: pelist(:) !> pelist you are declaring and storing within FMS
     character(len=*), intent(in), optional :: name      !> unique name for an input pelist
-    type(mpi_comm), intent(out), optional  :: comm      !> mpi_comm communicator handle
+    integer, intent(out), optional         :: commID    !> integral MPI communicator handle
     integer :: i
 
     if( .NOT.module_is_initialized )call mpp_error( FATAL, 'MPP_DECLARE_PELIST: You must first call mpp_init.' )
     i = get_peset(pelist)
     write( peset(i)%name,'(a,i2.2)' ) 'PElist', i !default name
     if( PRESENT(name) ) peset(i)%name = name
-    if( PRESENT(comm) ) then
-      comm = peset(i)%comm
+    if( PRESENT(commID) ) then
+      commID = peset(i)%comm%mpi_val
     endif
-  end subroutine mpp_declare_pelist_f08
-
-  subroutine mpp_declare_pelist_legacy( pelist, name, commID )
-    integer,                    intent(in) :: pelist(:) !> pelist you are declaring and storing within FMS
-    character(len=*), intent(in), optional :: name      !> unique name for an input pelist
-    integer, intent(out)                   :: commID    !> integral MPI communicator handle
-    type(mpi_comm) :: comm
-
-    call mpp_declare_pelist_f08(pelist, name, comm)
-    commID = comm%mpi_val
-  end subroutine mpp_declare_pelist_legacy
+  end subroutine mpp_declare_pelist
 
   !#####################################################################
 
@@ -544,29 +534,19 @@ end function rarray_to_char
 
   !this is created for use by mpp_define_domains within a pelist
   !will be published but not publicized
-  subroutine mpp_get_current_pelist_f08( pelist, name, comm )
+  subroutine mpp_get_current_pelist( pelist, name, commID )
     integer, intent(out)                    :: pelist(:) !> Array to copy the pelist into
     character(len=*), intent(out), optional :: name      !> Name of the pelist
-    type(mpi_comm), intent(out), optional   :: comm      !> mpi_comm communicator handle
+    integer, intent(out), optional          :: commID    !> Integral MPI communicator handle
 
     if( size(pelist(:)).NE.size(peset(current_peset_num)%list(:)) ) &
          call mpp_error( FATAL, 'MPP_GET_CURRENT_PELIST: size(pelist) is wrong.' )
     pelist(:) = peset(current_peset_num)%list(:)
     if( PRESENT(name) ) name = peset(current_peset_num)%name
-    if( PRESENT(comm) ) then
-      comm = peset(current_peset_num)%comm
+    if( PRESENT(commID) ) then
+      commID = peset(current_peset_num)%comm%mpi_val
     endif
-  end subroutine mpp_get_current_pelist_f08
-
-  subroutine mpp_get_current_pelist_legacy( pelist, name, commID )
-    integer, intent(out)                    :: pelist(:) !> Array to copy the pelist into
-    character(len=*), intent(out), optional :: name      !> Name of the pelist
-    integer, intent(out)                    :: commID    !> Integral MPI communicator handle
-    type(mpi_comm) :: comm
-
-    call mpp_get_current_pelist_f08(pelist, name, comm)
-    commID = comm%mpi_val
-  end subroutine mpp_get_current_pelist_legacy
+  end subroutine mpp_get_current_pelist
 
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
   !                                                                             !
@@ -1562,4 +1542,38 @@ end function rarray_to_char
     call mpp_broadcast(Content, LENGTH, from_pe, PELIST=PELIST)
 
   end subroutine read_ascii_file
+
+  !> @brief Produce an inverse permutation. For example, transform [2, 3, 1, 4] to [3, 1, 2, 4].
+  !!
+  !! The purpose of this subroutine is to convert between (memory dimension) -> (logical dimension) and
+  !! (logical dimension) -> (memory dimension) maps.
+  !!
+  !! @param [in] <x> The original permutation vector
+  !! @param [out] <y> The inverted permutation vector
+  subroutine inverse_permutation(x, y)
+    integer, intent(in) :: x(:)
+    integer, intent(out) :: y(size(x))
+    integer :: i, n
+
+    y = 0
+
+    n = size(x)
+    do i=1,n
+      if (x(i).ge.1 .and. x(i).le.n) then
+        y(x(i)) = i
+      else
+        block
+          character(2) :: nstr
+
+          write (nstr, "(I0)") n
+          call mpp_error(FATAL, "inverse_permutation: Invalid dimension map. &
+                                 Values must be in the range from 1 to " // trim(nstr) // ".")
+        end block
+      endif
+    enddo
+
+    if (any(y.eq.0)) then
+      call mpp_error(FATAL, "inverse_permutation: Invalid dim_order. Values must be non-repeating.")
+    endif
+  end subroutine inverse_permutation
 !> @}

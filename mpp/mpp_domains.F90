@@ -96,6 +96,7 @@ module mpp_domains_mod
   use gfdl_nompi_f08
 #endif
 
+  use iso_c_binding,          only : c_f_pointer, c_loc, c_ptr
   use mpp_parameter_mod,      only : MPP_DEBUG, MPP_VERBOSE, MPP_DOMAIN_TIME
   use mpp_parameter_mod,      only : GLOBAL_DATA_DOMAIN, CYCLIC_GLOBAL_DOMAIN, GLOBAL,CYCLIC
   use mpp_parameter_mod,      only : AGRID, BGRID_SW, BGRID_NE, CGRID_NE, CGRID_SW, DGRID_NE, DGRID_SW
@@ -583,15 +584,21 @@ module mpp_domains_mod
      integer            :: nvector = 0
      integer            :: flags_s=0, flags_v=0
      integer            :: whalo_s=0, ehalo_s=0, shalo_s=0, nhalo_s=0
-     integer            :: isize_s=0, jsize_s=0, ksize_s=1
+     integer            :: isize_s=0, jsize_s=0
      integer            :: whalo_v=0, ehalo_v=0, shalo_v=0, nhalo_v=0
-     integer            :: isize_x=0, jsize_x=0, ksize_v=1
+     integer            :: isize_x=0, jsize_x=0
      integer            :: isize_y=0, jsize_y=0
+     integer            :: ksize=1
      integer            :: position=0, gridtype=0
      logical            :: recv_s(8), recv_x(8), recv_y(8)
      integer            :: is_s=0, ie_s=0, js_s=0, je_s=0
      integer            :: is_x=0, ie_x=0, js_x=0, je_x=0
      integer            :: is_y=0, ie_y=0, js_y=0, je_y=0
+     integer            :: ix_s=1, iy_s=2 !< Domain-decomposed dimensions of scalar arrays
+     integer            :: ix_v=1, iy_v=2 !< Domain-decomposed dimensions of vector arrays
+     integer, allocatable, dimension(:) :: shape_s !< Shapes of scalar arrays
+     integer, allocatable, dimension(:) :: shape_x !< Shapes of vector arrays (x-component)
+     integer, allocatable, dimension(:) :: shape_y !< Shapes of vector arrays (y-component)
      integer            :: nrecv=0, nsend=0
      integer            :: npack=0, nunpack=0
      integer            :: reset_index_s = 0
@@ -619,9 +626,9 @@ module mpp_domains_mod
      integer            :: unpack_ie(MAXOVERLAP)
      integer            :: unpack_js(MAXOVERLAP)
      integer            :: unpack_je(MAXOVERLAP)
-     integer(i8_kind)   :: addrs_s(MAX_DOMAIN_FIELDS)
-     integer(i8_kind)   :: addrs_x(MAX_DOMAIN_FIELDS)
-     integer(i8_kind)   :: addrs_y(MAX_DOMAIN_FIELDS)
+     type(c_ptr)        :: addrs_s(MAX_DOMAIN_FIELDS)
+     type(c_ptr)        :: addrs_x(MAX_DOMAIN_FIELDS)
+     type(c_ptr)        :: addrs_y(MAX_DOMAIN_FIELDS)
      integer            :: buffer_start_pos = -1
      type(mpi_request)  :: request_send(MAX_REQUEST)
      type(mpi_request)  :: request_recv(MAX_REQUEST)
@@ -1314,18 +1321,10 @@ module mpp_domains_mod
   !> @param
   !> @ingroup mpp_domains_mod
   interface mpp_create_group_update
-     module procedure mpp_create_group_update_r4_2d
-     module procedure mpp_create_group_update_r4_3d
-     module procedure mpp_create_group_update_r4_4d
-     module procedure mpp_create_group_update_r4_2dv
-     module procedure mpp_create_group_update_r4_3dv
-     module procedure mpp_create_group_update_r4_4dv
-     module procedure mpp_create_group_update_r8_2d
-     module procedure mpp_create_group_update_r8_3d
-     module procedure mpp_create_group_update_r8_4d
-     module procedure mpp_create_group_update_r8_2dv
-     module procedure mpp_create_group_update_r8_3dv
-     module procedure mpp_create_group_update_r8_4dv
+     module procedure mpp_create_group_update_r4
+     module procedure mpp_create_group_update_r4_v
+     module procedure mpp_create_group_update_r8
+     module procedure mpp_create_group_update_r8_v
   end interface mpp_create_group_update
 
   !> @ingroup mpp_domains_mod
@@ -1360,18 +1359,10 @@ module mpp_domains_mod
 
   !> @ingroup mpp_domains_mod
   interface mpp_reset_group_update_field
-     module procedure mpp_reset_group_update_field_r4_2d
-     module procedure mpp_reset_group_update_field_r4_3d
-     module procedure mpp_reset_group_update_field_r4_4d
-     module procedure mpp_reset_group_update_field_r4_2dv
-     module procedure mpp_reset_group_update_field_r4_3dv
-     module procedure mpp_reset_group_update_field_r4_4dv
-     module procedure mpp_reset_group_update_field_r8_2d
-     module procedure mpp_reset_group_update_field_r8_3d
-     module procedure mpp_reset_group_update_field_r8_4d
-     module procedure mpp_reset_group_update_field_r8_2dv
-     module procedure mpp_reset_group_update_field_r8_3dv
-     module procedure mpp_reset_group_update_field_r8_4dv
+     module procedure mpp_reset_group_update_field_r4
+     module procedure mpp_reset_group_update_field_r4_v
+     module procedure mpp_reset_group_update_field_r8
+     module procedure mpp_reset_group_update_field_r8_v
   end interface mpp_reset_group_update_field
 
   !> Pass the data from coarse grid to fill the buffer to be ready to be interpolated
@@ -1784,42 +1775,59 @@ module mpp_domains_mod
 !! @endcode
 !> @ingroup mpp_domains_mod
   interface mpp_global_field
-     module procedure mpp_global_field2D_r8_2d
-     module procedure mpp_global_field2D_r8_3d
-     module procedure mpp_global_field2D_r8_4d
-     module procedure mpp_global_field2D_r8_5d
+
+#ifndef __NVCOMPILER
+     module procedure mpp_global_field_r8
 #ifdef OVERLOAD_C8
-     module procedure mpp_global_field2D_c8_2d
-     module procedure mpp_global_field2D_c8_3d
-     module procedure mpp_global_field2D_c8_4d
-     module procedure mpp_global_field2D_c8_5d
+     module procedure mpp_global_field_c8
 #endif
-     module procedure mpp_global_field2D_i8_2d
-     module procedure mpp_global_field2D_i8_3d
-     module procedure mpp_global_field2D_i8_4d
-     module procedure mpp_global_field2D_i8_5d
-     module procedure mpp_global_field2D_l8_2d
-     module procedure mpp_global_field2D_l8_3d
-     module procedure mpp_global_field2D_l8_4d
-     module procedure mpp_global_field2D_l8_5d
-     module procedure mpp_global_field2D_r4_2d
-     module procedure mpp_global_field2D_r4_3d
-     module procedure mpp_global_field2D_r4_4d
-     module procedure mpp_global_field2D_r4_5d
+     module procedure mpp_global_field_i8
+     module procedure mpp_global_field_l8
+     module procedure mpp_global_field_r4
 #ifdef OVERLOAD_C4
-     module procedure mpp_global_field2D_c4_2d
-     module procedure mpp_global_field2D_c4_3d
-     module procedure mpp_global_field2D_c4_4d
-     module procedure mpp_global_field2D_c4_5d
+     module procedure mpp_global_field_c4
 #endif
-     module procedure mpp_global_field2D_i4_2d
-     module procedure mpp_global_field2D_i4_3d
-     module procedure mpp_global_field2D_i4_4d
-     module procedure mpp_global_field2D_i4_5d
-     module procedure mpp_global_field2D_l4_2d
-     module procedure mpp_global_field2D_l4_3d
-     module procedure mpp_global_field2D_l4_4d
-     module procedure mpp_global_field2D_l4_5d
+     module procedure mpp_global_field_i4
+     module procedure mpp_global_field_l4
+!! rank specific interfaces are needed for NVHPC because it does not support deferred-rank arrays
+#else
+     module procedure mpp_global_field_r8_2d
+     module procedure mpp_global_field_r8_3d
+     module procedure mpp_global_field_r8_4d
+     module procedure mpp_global_field_r8_5d
+#ifdef OVERLOAD_C8
+     module procedure mpp_global_field_c8_2d
+     module procedure mpp_global_field_c8_3d
+     module procedure mpp_global_field_c8_4d
+     module procedure mpp_global_field_c8_5d
+#endif
+     module procedure mpp_global_field_i8_2d
+     module procedure mpp_global_field_i8_3d
+     module procedure mpp_global_field_i8_4d
+     module procedure mpp_global_field_i8_5d
+     module procedure mpp_global_field_l8_2d
+     module procedure mpp_global_field_l8_3d
+     module procedure mpp_global_field_l8_4d
+     module procedure mpp_global_field_l8_5d
+     module procedure mpp_global_field_r4_2d
+     module procedure mpp_global_field_r4_3d
+     module procedure mpp_global_field_r4_4d
+     module procedure mpp_global_field_r4_5d
+#ifdef OVERLOAD_C4
+     module procedure mpp_global_field_c4_2d
+     module procedure mpp_global_field_c4_3d
+     module procedure mpp_global_field_c4_4d
+     module procedure mpp_global_field_c4_5d
+#endif
+     module procedure mpp_global_field_i4_2d
+     module procedure mpp_global_field_i4_3d
+     module procedure mpp_global_field_i4_4d
+     module procedure mpp_global_field_i4_5d
+     module procedure mpp_global_field_l4_2d
+     module procedure mpp_global_field_l4_3d
+     module procedure mpp_global_field_l4_4d
+     module procedure mpp_global_field_l4_5d
+#endif
   end interface
 
 !> @ingroup mpp_domains_mod
@@ -1860,38 +1868,6 @@ module mpp_domains_mod
      module procedure mpp_global_field2D_l4_3d_ad
      module procedure mpp_global_field2D_l4_4d_ad
      module procedure mpp_global_field2D_l4_5d_ad
-  end interface
-
-!> Private helper interface used by @ref mpp_global_field
-!> @ingroup mpp_domains_mod
-  interface mpp_do_global_field
-     module procedure mpp_do_global_field2D_r8_3d
-#ifdef OVERLOAD_C8
-     module procedure mpp_do_global_field2D_c8_3d
-#endif
-     module procedure mpp_do_global_field2D_i8_3d
-     module procedure mpp_do_global_field2D_l8_3d
-     module procedure mpp_do_global_field2D_r4_3d
-#ifdef OVERLOAD_C4
-     module procedure mpp_do_global_field2D_c4_3d
-#endif
-     module procedure mpp_do_global_field2D_i4_3d
-     module procedure mpp_do_global_field2D_l4_3d
-  end interface
-
-  interface mpp_do_global_field_a2a
-     module procedure mpp_do_global_field2D_a2a_r8_3d
-#ifdef OVERLOAD_C8
-     module procedure mpp_do_global_field2D_a2a_c8_3d
-#endif
-     module procedure mpp_do_global_field2D_a2a_i8_3d
-     module procedure mpp_do_global_field2D_a2a_l8_3d
-     module procedure mpp_do_global_field2D_a2a_r4_3d
-#ifdef OVERLOAD_C4
-     module procedure mpp_do_global_field2D_a2a_c4_3d
-#endif
-     module procedure mpp_do_global_field2D_a2a_i4_3d
-     module procedure mpp_do_global_field2D_a2a_l4_3d
   end interface
 
 !> Same functionality as @ref mpp_global_field but for unstructured domains
@@ -2349,6 +2325,138 @@ module mpp_domains_mod
      module procedure nullify_domain2d_list
   end interface
 
+  !> Private interface to pack an array into a vector
+  !> @ingroup mpp_domains_mod
+  interface arr2vec
+#ifndef __NVCOMPILER
+     module procedure arr2vec_r8
+#ifdef OVERLOAD_C8
+     module procedure arr2vec_c8
+#endif
+     module procedure arr2vec_i8
+     module procedure arr2vec_l8
+     module procedure arr2vec_r4
+#ifdef OVERLOAD_C4
+     module procedure arr2vec_c4
+#endif
+     module procedure arr2vec_i4
+     module procedure arr2vec_l4
+#else
+     module procedure arr2vec_r8_2d
+     module procedure arr2vec_r8_3d
+     module procedure arr2vec_r8_4d
+     module procedure arr2vec_r8_5d
+     module procedure arr2vec_i8_2d
+     module procedure arr2vec_i8_3d
+     module procedure arr2vec_i8_4d
+     module procedure arr2vec_i8_5d
+     module procedure arr2vec_l8_2d
+     module procedure arr2vec_l8_3d
+     module procedure arr2vec_l8_4d
+     module procedure arr2vec_l8_5d
+     module procedure arr2vec_r4_2d
+     module procedure arr2vec_r4_3d
+     module procedure arr2vec_r4_4d
+     module procedure arr2vec_r4_5d
+     module procedure arr2vec_i4_2d
+     module procedure arr2vec_i4_3d
+     module procedure arr2vec_i4_4d
+     module procedure arr2vec_i4_5d
+     module procedure arr2vec_l4_2d
+     module procedure arr2vec_l4_3d
+     module procedure arr2vec_l4_4d
+     module procedure arr2vec_l4_5d
+#endif
+  end interface
+
+  !> Private interface to unpack a vector into an array
+  !> @ingroup mpp_domains_mod
+  interface vec2arr
+#ifndef __NVCOMPILER
+     module procedure vec2arr_r8
+#ifdef OVERLOAD_C8
+     module procedure vec2arr_c8
+#endif
+     module procedure vec2arr_i8
+     module procedure vec2arr_l8
+     module procedure vec2arr_r4
+#ifdef OVERLOAD_C4
+     module procedure vec2arr_c4
+#endif
+     module procedure vec2arr_i4
+     module procedure vec2arr_l4
+#else
+     module procedure vec2arr_r8_2d
+     module procedure vec2arr_r8_3d
+     module procedure vec2arr_r8_4d
+     module procedure vec2arr_r8_5d
+     module procedure vec2arr_i8_2d
+     module procedure vec2arr_i8_3d
+     module procedure vec2arr_i8_4d
+     module procedure vec2arr_i8_5d
+     module procedure vec2arr_l8_2d
+     module procedure vec2arr_l8_3d
+     module procedure vec2arr_l8_4d
+     module procedure vec2arr_l8_5d
+     module procedure vec2arr_r4_2d
+     module procedure vec2arr_r4_3d
+     module procedure vec2arr_r4_4d
+     module procedure vec2arr_r4_5d
+     module procedure vec2arr_i4_2d
+     module procedure vec2arr_i4_3d
+     module procedure vec2arr_i4_4d
+     module procedure vec2arr_i4_5d
+     module procedure vec2arr_l4_2d
+     module procedure vec2arr_l4_3d
+     module procedure vec2arr_l4_4d
+     module procedure vec2arr_l4_5d
+#endif
+  end interface
+
+  !> Private interface to initialize an assumed-rank array
+  !> @ingroup mpp_domains_mod
+  interface arr_init
+#ifndef __NVCOMPILER
+     module procedure arr_init_r8
+#ifdef OVERLOAD_C8
+     module procedure arr_init_c8
+#endif
+     module procedure arr_init_i8
+     module procedure arr_init_l8
+     module procedure arr_init_r4
+#ifdef OVERLOAD_C4
+     module procedure arr_init_c4
+#endif
+     module procedure arr_init_i4
+     module procedure arr_init_l4
+#else
+     module procedure arr_init_r8_2d
+     module procedure arr_init_r8_3d
+     module procedure arr_init_r8_4d
+     module procedure arr_init_r8_5d
+     module procedure arr_init_i8_2d
+     module procedure arr_init_i8_3d
+     module procedure arr_init_i8_4d
+     module procedure arr_init_i8_5d
+     module procedure arr_init_l8_2d
+     module procedure arr_init_l8_3d
+     module procedure arr_init_l8_4d
+     module procedure arr_init_l8_5d
+     module procedure arr_init_r4_2d
+     module procedure arr_init_r4_3d
+     module procedure arr_init_r4_4d
+     module procedure arr_init_r4_5d
+     module procedure arr_init_i4_2d
+     module procedure arr_init_i4_3d
+     module procedure arr_init_i4_4d
+     module procedure arr_init_i4_5d
+     module procedure arr_init_l4_2d
+     module procedure arr_init_l4_3d
+     module procedure arr_init_l4_4d
+     module procedure arr_init_l4_5d
+#endif
+  end interface
+
   ! Include variable "version" to be written to log file.
 #include<file_version.h>
   public version
@@ -2361,6 +2469,7 @@ contains
 #include <mpp_domains_comm.inc>
 #include <mpp_domains_define.inc>
 #include <mpp_domains_misc.inc>
+#include <mpp_pack.inc>
 #include <mpp_domains_reduce.inc>
 #include <mpp_unstruct_domain.inc>
 

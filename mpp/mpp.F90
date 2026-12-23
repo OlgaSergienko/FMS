@@ -162,6 +162,7 @@ module mpp_mod
 #endif
 
   use iso_fortran_env,   only : INPUT_UNIT, OUTPUT_UNIT, ERROR_UNIT
+  use iso_c_binding,     only : c_loc, c_f_pointer
   use mpp_parameter_mod, only : MPP_VERBOSE, MPP_DEBUG, ALL_PES, ANY_PE, NULL_PE
   use mpp_parameter_mod, only : NOTE, WARNING, FATAL, MPP_CLOCK_DETAILED,MPP_CLOCK_SYNC
   use mpp_parameter_mod, only : CLOCK_COMPONENT, CLOCK_SUBCOMPONENT, CLOCK_MODULE_DRIVER
@@ -211,7 +212,7 @@ private
   public :: read_ascii_file, read_input_nml, mpp_clock_begin, mpp_clock_end
   public :: get_ascii_file_num_lines, get_ascii_file_num_lines_and_length
   public :: mpp_record_time_start, mpp_record_time_end
-  public :: mpp_commID, mpp_comm
+  public :: mpp_commID, mpp_comm, inverse_permutation
 
   !--- public interface from mpp_comm.h ------------------------------
   public :: mpp_chksum, mpp_max, mpp_min, mpp_sum, mpp_transmit, mpp_send, mpp_recv
@@ -415,24 +416,6 @@ private
   interface array_to_char
      module procedure iarray_to_char
      module procedure rarray_to_char
-  end interface
-
-  !> Declare a pelist. The two flavors of this subroutine differ in the type
-  !! of their comm/commID argument: mpp_declare_pelist_f08 expects a type(mpi_comm)
-  !! as its comm argument, whereas mpp_declare_pelist_legacy expects an integer
-  !! as its commID argument.
-  interface mpp_declare_pelist
-    module procedure mpp_declare_pelist_f08
-    module procedure mpp_declare_pelist_legacy
-  end interface
-
-  !> Get the current pelist. The two flavors of this subroutine differ in the type
-  !! of their comm/commID argument: mpp_get_current_pelist_f08 expects a type(mpi_comm)
-  !! as its comm argument, whereas mpp_get_current_pelist_legacy expects an integer
-  !! as its commID argument.
-  interface mpp_get_current_pelist
-    module procedure mpp_get_current_pelist_f08
-    module procedure mpp_get_current_pelist_legacy
   end interface
 
 !***********************************************************************
@@ -727,35 +710,49 @@ private
   !!
   interface mpp_gather
      module procedure mpp_gather_logical4
-     module procedure mpp_gatherv_logical4
-     module procedure mpp_gather_logical_1d
      module procedure mpp_gather_int4
      module procedure mpp_gather_int8
-     module procedure mpp_gatherv_int4
-     module procedure mpp_gatherv_int8
-     module procedure mpp_gather_int4_1d
-     module procedure mpp_gather_int8_1d
      module procedure mpp_gather_real4
      module procedure mpp_gather_real8
+
+     module procedure mpp_gatherv_logical4
+     module procedure mpp_gatherv_int4
+     module procedure mpp_gatherv_int8
      module procedure mpp_gatherv_real4
      module procedure mpp_gatherv_real8
-     module procedure mpp_gather_real4_1d
-     module procedure mpp_gather_real8_1d
-     module procedure mpp_gather_logical_1dv
-     module procedure mpp_gather_int4_1dv
-     module procedure mpp_gather_int8_1dv
-     module procedure mpp_gather_real4_1dv
-     module procedure mpp_gather_real8_1dv
+
+     module procedure mpp_gather_wrap_logical
+     module procedure mpp_gather_wrap_int4
+     module procedure mpp_gather_wrap_int8
+     module procedure mpp_gather_wrap_real4
+     module procedure mpp_gather_wrap_real8
+
+     module procedure mpp_gatherv_wrap_logical
+     module procedure mpp_gatherv_wrap_int4
+     module procedure mpp_gatherv_wrap_int8
+     module procedure mpp_gatherv_wrap_real4
+     module procedure mpp_gatherv_wrap_real8
+
      module procedure mpp_gather_pelist_logical_2d
+     module procedure mpp_gather_pelist_logical_gen_2d
      module procedure mpp_gather_pelist_logical_3d
+     module procedure mpp_gather_pelist_logical_gen_3d
      module procedure mpp_gather_pelist_int4_2d
+     module procedure mpp_gather_pelist_int4_gen_2d
      module procedure mpp_gather_pelist_int4_3d
+     module procedure mpp_gather_pelist_int4_gen_3d
      module procedure mpp_gather_pelist_int8_2d
+     module procedure mpp_gather_pelist_int8_gen_2d
      module procedure mpp_gather_pelist_int8_3d
+     module procedure mpp_gather_pelist_int8_gen_3d
      module procedure mpp_gather_pelist_real4_2d
+     module procedure mpp_gather_pelist_real4_gen_2d
      module procedure mpp_gather_pelist_real4_3d
+     module procedure mpp_gather_pelist_real4_gen_3d
      module procedure mpp_gather_pelist_real8_2d
+     module procedure mpp_gather_pelist_real8_gen_2d
      module procedure mpp_gather_pelist_real8_3d
+     module procedure mpp_gather_pelist_real8_gen_3d
   end interface
 
   !> @brief Scatter (ie - is) * (je - js) contiguous elements of array data from the designated root pe
@@ -778,16 +775,24 @@ private
   interface mpp_scatter
      module procedure mpp_scatterv_int4
      module procedure mpp_scatter_pelist_int4_2d
+     module procedure mpp_scatter_pelist_int4_gen_2d
      module procedure mpp_scatter_pelist_int4_3d
+     module procedure mpp_scatter_pelist_int4_gen_3d
      module procedure mpp_scatterv_int8
      module procedure mpp_scatter_pelist_int8_2d
+     module procedure mpp_scatter_pelist_int8_gen_2d
      module procedure mpp_scatter_pelist_int8_3d
+     module procedure mpp_scatter_pelist_int8_gen_3d
      module procedure mpp_scatterv_real4
      module procedure mpp_scatter_pelist_real4_2d
+     module procedure mpp_scatter_pelist_real4_gen_2d
      module procedure mpp_scatter_pelist_real4_3d
+     module procedure mpp_scatter_pelist_real4_gen_3d
      module procedure mpp_scatterv_real8
      module procedure mpp_scatter_pelist_real8_2d
+     module procedure mpp_scatter_pelist_real8_gen_2d
      module procedure mpp_scatter_pelist_real8_3d
+     module procedure mpp_scatter_pelist_real8_gen_3d
   end interface
 
   !#####################################################################
